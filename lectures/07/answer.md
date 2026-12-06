@@ -8,7 +8,53 @@
 - STEP 3 の plan のうち、`aws_lambda_function.chat` のブロック（`# aws_lambda_function.chat will be created` の行から、対応する `}` まで）：
 
 ```text
+# aws_lambda_function.chat will be created
+  + resource "aws_lambda_function" "chat" {
+      + architectures                  = (known after apply)
+      + arn                            = (known after apply)
+      + code_sha256                    = (known after apply)
+      + filename                       = "./.build/chat_lambda.zip"
+      + function_name                  = "simplechat-chat"
+      + handler                        = "index.lambda_handler"
+      + id                             = (known after apply)
+      + invoke_arn                     = (known after apply)
+      + last_modified                  = (known after apply)
+      + memory_size                    = 128
+      + package_type                   = "Zip"
+      + publish                        = false
+      + qualified_arn                  = (known after apply)
+      + qualified_invoke_arn           = (known after apply)
+      + region                         = "us-east-1"
+      + reserved_concurrent_executions = -1
+      + response_streaming_invoke_arn  = (known after apply)
+      + role                           = (known after apply)
+      + runtime                        = "python3.14"
+      + signing_job_arn                = (known after apply)
+      + signing_profile_version_arn    = (known after apply)
+      + skip_destroy                   = false
+      + source_code_hash               = "97za2F2JQ5p2DkQFhVZZKgsRebHPG5rElraaqnXIPoM="
+      + source_code_size               = (known after apply)
+      + tags_all                       = {
+          + "Environment" = "Dev"
+          + "ManagedBy"   = "Terraform"
+          + "Project"     = "simplechat"
+        }
+      + timeout                        = 30
+      + version                        = (known after apply)
 
+      + environment {
+          + variables = {
+              + "MODEL_ID"                = "us.amazon.nova-lite-v1:0"
+              + "SHARED_BEDROCK_ROLE_ARN" = "arn:aws:iam::<ACCOUNT_ID>:role/simplechat-shared-bedrock"
+            }
+        }
+
+      + ephemeral_storage (known after apply)
+
+      + logging_config (known after apply)
+
+      + tracing_config (known after apply)
+    }
 ```
 
 - STEP 4 の apply の最後の行：
@@ -17,20 +63,68 @@
 - STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：
 
 ```text
+2026-12-06T15:30:08.275000+00:00 2026/12/06/[$LATEST]66fba2d445a945b388dec4fafb71bdcc Using model: us.amazon.nova-lite-v1:0
+2026-12-06T15:30:09.095000+00:00 2026/12/06/[$LATEST]66fba2d445a945b388dec4fafb71bdcc Bedrock response: {"output": {"message": {"content": [{"text": "こんにちは！今日はどんなことをお手伝いできるでしょうか？質問があれば、いつでも聞いてくださいね。元気に過ごせていますか？"}], "role": "assistant"}}, "stopReason": "end_turn", "usage": {"inputTokens": 2, "outputTokens": 33, "totalTokens": 35, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}}
+2026-12-06T15:30:09.117000+00:00 2026/12/06/[$LATEST]66fba2d445a945b388dec4fafb71bdcc REPORT RequestId: 44f0f570-fcb5-4816-a199-88aa9521b2bc Duration: 2697.53 ms     Billed Duration: 3080 ms        Memory Size: 128 MB    Max Memory Used: 90 MB  Init Duration: 382.38 ms
 
 ```
 
-- 気づき・疑問：
+- 気づき・疑問：plan で作られるリソースと Lambda の権限（`bedrock:InvokeModel` 系と共有ロールへの `sts:AssumeRole` のみ）を確かめてから apply したので、何が作られるかを把握した状態でデプロイできた。ログインせずに API を呼ぶと API Gateway が 401 を返し、Lambda のログには何も出なかったので、認証は Lambda より手前で行われていることが分かった。初回の呼び出しは Init Duration（約 0.4 秒）が加わるコールドスタートだった。
+
 
 ## 宿題
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
-- やったこと：
+- どこまで進んだか：基礎
+- やったこと：演習の STEP 1〜5 を行い、初回デプロイと動作確認（ログイン・回答・401・ログ）をした。ログ・`terraform state list`（plan のリソース一覧）・Bedrock の料金をもとに、動作・公開範囲・構成・月額試算を記録した。
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
-- AI ツールを使った箇所と、自分で確かめた範囲：
-- 気づき・疑問：
+
+**動作**
+
+| 項目 | 値 |
+|---|---|
+| 時刻 | 2026-12-06 15:30:08 UTC（日本時間 2026-12-07 00:30） |
+| 使ったモデル | `us.amazon.nova-lite-v1:0` |
+| トークン数 | 入力 2・出力 33・合計 35（質問「こんにちは」、会話履歴なし） |
+| 実行時間 | Duration 2697.53 ms（Billed 3080 ms）。初回のため Init Duration 382.38 ms を含むコールドスタート |
+| メモリ | 128 MB 中 90 MB 使用 |
+| 停止理由 | `end_turn`（途中で切れずに回答が終わった） |
+
+**公開範囲**
+
+| 対象 | 誰が使えるか |
+|---|---|
+| 画面の URL（CloudFront） | URL を知っていれば誰でも画面（HTML/JS）を開ける。ただしログインしないとチャットは使えない |
+| 画面ファイルの S3 バケット | 一般公開は禁止（public access block）。CloudFront からだけ読める（OAC） |
+| API（API Gateway `/chat` の POST） | Cognito でログインしたユーザーのトークンが必要。トークンなしで呼ぶと 401（確認済み） |
+| サインアップ | できない（`allow_admin_create_user_only = true`、画面に Create Account のタブもない）。`allowed_emails` に書いたアドレスだけ、Terraform が管理者としてユーザーを作る |
+
+ログインしないとできないこと：チャットの送信（API の呼び出し）、つまり Lambda と Bedrock の利用。
+
+**構成**（「演習で作るアプリ」の役割と、作られたリソース）
+
+| 役割 | リソース |
+|---|---|
+| 画面の配信（CDN） | `aws_cloudfront_distribution.website`、`aws_cloudfront_origin_access_control.website` |
+| 画面ファイルの保存 | `aws_s3_bucket.website`、`aws_s3_bucket_policy.website`、`aws_s3_bucket_public_access_block.website`、`aws_s3_bucket_cors_configuration.website`、`aws_s3_object.index_html`・`config_js`・`frontend[...]` |
+| 利用者の認証 | `aws_cognito_user_pool.chatbot`、`aws_cognito_user_pool_client.chatbot`、`aws_cognito_user.allowed[0]` |
+| API の入口 | `aws_api_gateway_rest_api.chatbot`、`aws_api_gateway_resource.chat`、`aws_api_gateway_method.*`、`aws_api_gateway_integration.*`、`aws_api_gateway_authorizer.cognito`、`aws_api_gateway_deployment.chatbot`、`aws_api_gateway_stage.prod` など |
+| アプリの処理 | `aws_lambda_function.chat`、`aws_lambda_permission.api_gateway`、`aws_iam_role.chat_lambda`、`aws_iam_role_policy_attachment.chat_lambda_basic` |
+| 回答の生成 | `aws_iam_role_policy.chat_lambda_bedrock`（Bedrock を呼ぶ権限）と、Lambda の環境変数 `MODEL_ID` |
+| ログ | `aws_cloudwatch_log_group.chat_lambda`（保持 7 日） |
+
+**月額試算（推論のみ）**
+
+- 前提：利用者 100 人 × 1 日 10 回 × 20 日 = 月 20,000 回
+- 単価（Amazon Nova Lite、オンデマンド）：入力 $0.06 / 100 万トークン、出力 $0.24 / 100 万トークン
+- 1 回あたりのトークン数（ログの `usage` で確認）：入力 2・出力 33
+- 計算：20,000 ×（2 × 0.06 ＋ 33 × 0.24）/ 1,000,000 = 20,000 × 0.00000804 ≒ **約 $0.16 / 月**
+- 参考：今回の質問は非常に短く、会話を続けると履歴も入力に含まれて増える。1 回あたり入力 500・出力 300 トークンと仮定すると、20,000 ×（500 × 0.06 ＋ 300 × 0.24）/ 1,000,000 ≒ **約 $2.04 / 月**
+- Lambda・API Gateway・CloudFront・S3・CloudWatch Logs の料金は別にかかる（無料利用枠の条件は別途確認が必要）
+
+- AI ツールを使った箇所と、自分で確かめた範囲：手順の進め方の確認、エラーの読み方、answer.md の下書き（表の整理・月額の計算式）に Claude を使った。コマンドの実行、plan・apply・curl・ログの結果、ブラウザでのログインと回答は自分で実行して確かめた。料金の単価は自分でも Bedrock の料金ページで確認した。
+- 気づき・疑問：推論の料金は想定よりかなり安く、月額の大部分は利用量より会話の長さ（入力トークン）で決まりそうだと感じた。CloudFront の URL 自体は誰でも開けるので、「画面が見えること」と「API が使えること」は別だと分かった。
 
 ### 実装 の記録
 
